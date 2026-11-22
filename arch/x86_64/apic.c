@@ -1,0 +1,54 @@
+#include "msr.h"
+#include <apic.h>
+#include <asm/cpuid_features.h>
+#include <asm/io.h>
+#include <asm/paging.h>
+#include <cpuid.h>
+#include <panic.h>
+
+inline bool apic_supported() {
+  unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+
+  __cpuid(1, eax, ebx, ecx, edx);
+
+  return edx & CPUID_FEATURE_EDX_APIC;
+}
+
+void pic_disable() {
+  const uint8_t mask = 0xff;
+  const uint16_t master_pic_data = 0x21;
+  const uint16_t slave_pic_data = 0xa1;
+  outb(master_pic_data, mask);
+  outb(slave_pic_data, mask);
+}
+
+static inline uint32_t lapic_read(uint32_t *lapic, uint32_t reg) {
+  return *(volatile uint32_t *)((uintptr_t)lapic + reg);
+}
+
+static inline void lapic_write(uint32_t *lapic, uint32_t reg, uint32_t value) {
+  *(volatile uint32_t *)((uintptr_t)lapic + reg) = value;
+}
+
+uint32_t *apic_init(struct panic_handler panic_handler, uint64_t apic_base) {
+  ASSERT(apic_supported(), panic_handler);
+  pic_disable();
+  const uintptr_t ia32_apic_base_msr = 0x1b;
+  const uint64_t ia32_apic_base_msr_enable = 1 << 11;
+  const uint32_t lapic_reg_svr = 0xf0;
+  const uint32_t lapic_svr_apic_enable = 1 << 8;
+  const uint32_t lapic_spurious_vector = 0xff;
+
+  if (!(apic_base & ia32_apic_base_msr_enable)) {
+    wrmsr(ia32_apic_base_msr, apic_base | ia32_apic_base_msr_enable);
+  }
+
+  uintptr_t lapic_physical = apic_base & 0xfffff000;
+  uint32_t *lapic = (uint32_t *)physical_to_virtual_address(lapic_physical);
+  uint32_t svr = lapic_read(lapic, lapic_reg_svr);
+  svr |= lapic_svr_apic_enable;
+  svr = (svr & ~0xffu) | lapic_spurious_vector;
+  lapic_write(lapic, lapic_reg_svr, svr);
+
+  return lapic;
+}

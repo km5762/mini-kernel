@@ -3,13 +3,13 @@
 #include "algorithms/math.h"
 #include "asm/paging.h"
 #include "debug/logging.h"
-#include "graphics/terminal.h"
 #include "kernel.h"
 #include "memory/virtual_address_arena.h"
-#include "page_pool.h"
 #include "uacpi/log.h"
 #include "uacpi/platform/types.h"
 #include "uacpi/types.h"
+#include <memory/page_pool.h>
+#include <memory/paging.h>
 
 static struct kernel *kernel;
 static uacpi_phys_addr rsdp;
@@ -37,7 +37,10 @@ void *uacpi_kernel_map(uacpi_phys_addr addr, uacpi_size len) {
 
   const uintptr_t virtual_address = virtual_address_arena_allocate(
       &kernel->virtual_address_arena, pages * PAGE_BYTES);
-  if (!paging_map_range(aligned_address, virtual_address, pages, 0,
+  const struct page_attributes attributes = {
+      .permissions = PAGE_PERMISSION_WRITE | PAGE_PERMISSION_READ,
+      .memory_type = PAGE_MEMORY_NORMAL};
+  if (!paging_map_range(aligned_address, virtual_address, pages, attributes,
                         &kernel->page_pool)) {
     return UACPI_MAP_FAILED;
   };

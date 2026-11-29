@@ -1,4 +1,6 @@
 #include "asm/paging.h"
+#include "paging.h"
+
 .intel_syntax noprefix
 
 .set magic, 0xe85250d6

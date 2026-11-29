@@ -1,6 +1,5 @@
 #pragma once
 
-#include "asm/interrupts.h"
 #include "debug/logging.h"
 #include "graphics/graphics.h"
 #include "graphics/terminal.h"

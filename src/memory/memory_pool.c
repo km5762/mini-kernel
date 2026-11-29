@@ -3,8 +3,8 @@
 #include "asm/paging.h"
 #include "data_structures/doubly_linked_list.h"
 #include "data_structures/linked_list.h"
-#include "page_pool.h"
 #include "panic.h"
+#include <memory/page_pool.h>
 
 #include <stdalign.h>
 #include <stddef.h>

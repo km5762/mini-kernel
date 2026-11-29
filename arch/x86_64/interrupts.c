@@ -1,10 +1,11 @@
 #include "interrupts.h"
 #include "apic.h"
-#include "asm/interrupts.h"
-#include "asm/ioapic.h"
+#include "ioapic.h"
 #include "msr.h"
 #include "panic.h"
 #include "uacpi/acpi.h"
+#include <memory/paging.h>
+#include <memory/virtual_address_arena.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -39,8 +40,14 @@ enum interrupt_controller {
   INTERRUPT_CONTROLLER_IOAPIC,
 };
 
+struct ioapic_info {
+  uint32_t gsi_base;
+  struct ioapic ioapic;
+};
+
 struct interrupt_controller_ioapic {
-  uint32_t gsi;
+  uint8_t pin;
+  struct ioapic *ioapic;
 };
 
 struct interrupt_frame {
@@ -76,6 +83,7 @@ struct interrupt_frame {
 };
 
 struct interrupt_handler {
+  uint8_t vector;
   void (*handle)(struct interrupt_handler *handler,
                  struct interrupt_frame *frame);
   void *data;
@@ -88,8 +96,7 @@ struct interrupt_handler {
 static struct {
   struct idt_entry idt[IDT_ENTRIES];
   uint32_t *lapic;
-  uintptr_t ioapic_address;
-  uint32_t gsi_base;
+  struct ioapic_info ioapics[MAX_IOAPICS];
   struct interrupt_handler handlers[IDT_ENTRIES];
   size_t next_handler;
   struct panic_handler panic_handler;
@@ -136,14 +143,17 @@ static void idt_init(struct idt_entry *idt) {
   __asm__ volatile("lidt %0" : : "m"(idtr));
 }
 
-void interrupts_init(struct panic_handler panic_handler,
-                     const struct acpi_madt *madt) {
+enum interrupts_error interrupts_init(const struct acpi_madt *madt,
+                                      struct mmio_mapper mapper,
+                                      struct panic_handler panic_handler) {
   __asm__ volatile("cli");
   interrupts.panic_handler = panic_handler;
+  interrupts.next_handler = 0x41;
   idt_init(interrupts.idt);
 
   uint8_t *cur = (uint8_t *)madt->entries;
   uint8_t *end = (uint8_t *)madt + madt->hdr.length;
+  size_t ioapics = 0;
   while (cur + sizeof(struct acpi_entry_hdr) <= end) {
     struct acpi_entry_hdr *hdr = (struct acpi_entry_hdr *)cur;
     if (hdr->length < sizeof(*hdr) || cur + hdr->length > end) {
@@ -157,8 +167,13 @@ void interrupts_init(struct panic_handler panic_handler,
     }
     case ACPI_MADT_ENTRY_TYPE_IOAPIC: {
       struct acpi_madt_ioapic *e = (struct acpi_madt_ioapic *)hdr;
-      interrupts.ioapic_address = e->address;
-      interrupts.gsi_base = e->gsi_base;
+      struct ioapic_info *ioapic_info = &interrupts.ioapics[ioapics++];
+      ioapic_info->gsi_base = e->gsi_base;
+      const enum ioapic_error error =
+          ioapic_init(&ioapic_info->ioapic, e->address, mapper);
+      if (error) {
+        return INTERRUPTS_ERROR_IOAPIC;
+      }
       break;
     }
     case ACPI_MADT_ENTRY_TYPE_INTERRUPT_SOURCE_OVERRIDE: {
@@ -169,7 +184,10 @@ void interrupts_init(struct panic_handler panic_handler,
     case ACPI_MADT_ENTRY_TYPE_LAPIC_ADDRESS_OVERRIDE: {
       struct acpi_madt_lapic_address_override *e =
           (struct acpi_madt_lapic_address_override *)hdr;
-      apic_init(panic_handler, e->address);
+      interrupts.lapic = apic_init(panic_handler, e->address, mapper);
+      if (!interrupts.lapic) {
+        return INTERRUPTS_ERROR_LAPIC;
+      }
       break;
     }
     case ACPI_MADT_ENTRY_TYPE_LOCAL_X2APIC: {
@@ -189,9 +207,15 @@ void interrupts_init(struct panic_handler panic_handler,
 
   if (!interrupts.lapic) {
     const uintptr_t ia32_apic_base_msr = 0x1b;
-    interrupts.lapic = apic_init(panic_handler, rdmsr(ia32_apic_base_msr));
+    interrupts.lapic =
+        apic_init(panic_handler, rdmsr(ia32_apic_base_msr), mapper);
+    if (!interrupts.lapic) {
+      return INTERRUPTS_ERROR_LAPIC;
+    }
   }
   __asm__ volatile("sti");
+
+  return INTERRUPTS_ERROR_OK;
 }
 
 static struct interrupt_handler *allocate_handler() {
@@ -199,25 +223,81 @@ static struct interrupt_handler *allocate_handler() {
     return nullptr;
   }
 
-  return &interrupts.handlers[interrupts.next_handler++];
+  const uint8_t vector = interrupts.next_handler++;
+  struct interrupt_handler *handler = &interrupts.handlers[vector];
+  handler->vector = vector;
+
+  return handler;
+}
+
+static struct ioapic_info *find_ioapic(uint32_t gsi) {
+  for (size_t i = 0; interrupts.ioapics[i].gsi_base; ++i) {
+    struct ioapic_info *info = &interrupts.ioapics[i];
+    if (gsi >= info->gsi_base && gsi < info->gsi_base + info->ioapic.size) {
+      return info;
+    }
+  }
+  return nullptr;
 }
 
 struct interrupt_handler *interrupts_register_gsi(uint32_t gsi) {
   struct interrupt_handler *handler = allocate_handler();
   handler->controller = INTERRUPT_CONTROLLER_IOAPIC;
-  handler->ioapic = (struct interrupt_controller_ioapic){.gsi = gsi};
+
+  struct ioapic_info *info = find_ioapic(gsi);
+  if (!info) {
+    return nullptr;
+  }
+
+  const uint8_t pin = gsi - info->gsi_base;
+  handler->ioapic =
+      (struct interrupt_controller_ioapic){.pin = pin, .ioapic = &info->ioapic};
   return handler;
 }
 
 void interrupt_handler_enable(struct interrupt_handler *handler) {
   switch (handler->controller) {
-  case INTERRUPT_CONTROLLER_IOAPIC:
-    ioapic_write_entry(interrupts.ioapic_address, handler->ioapic.gsi,
-                       const struct ioapic_entry *e)
-        ioapic_write(interrupts.ioapic_address,
-                     handler->ioapic.gsi - interrupts.gsi_base, );
+  case INTERRUPT_CONTROLLER_IOAPIC: {
+    struct ioapic_entry entry = {};
+    enum ioapic_error error =
+        ioapic_read_entry(handler->ioapic.ioapic, handler->ioapic.pin, &entry);
+    ASSERT(!error, interrupts.panic_handler);
+    entry.vector = handler->vector;
+    entry.delivery_mode = IOAPIC_DELIVERY_FIXED;
+    entry.destination_mode = IOAPIC_DESTINATION_PHYSICAL;
+    entry.masked = false;
+    entry.destination = error =
+        ioapic_write_entry(handler->ioapic.ioapic, handler->ioapic.pin, &entry);
+    ASSERT(!error, interrupts.panic_handler);
     break;
+  }
   }
 }
 
-void interrupt_handler_disable(struct interrupt_handler *handler);
+void interrupt_handler_disable(struct interrupt_handler *handler) {
+  (void)handler;
+}
+
+void interrupt_handler_configure(struct interrupt_handler *handler,
+                                 struct interrupt_config config) {
+  switch (handler->controller) {
+  case INTERRUPT_CONTROLLER_IOAPIC: {
+    const enum ioapic_polarity polarity =
+        config.polarity == INTERRUPT_ACTIVE_HIGH ? IOAPIC_POLARITY_HIGH
+                                                 : IOAPIC_POLARITY_LOW;
+    const enum ioapic_trigger trigger = config.trigger == INTERRUPT_TRIGGER_EDGE
+                                            ? IOAPIC_TRIGGER_EDGE
+                                            : IOAPIC_TRIGGER_LEVEL;
+    struct ioapic_entry entry = {};
+    enum ioapic_error error =
+        ioapic_read_entry(handler->ioapic.ioapic, handler->ioapic.pin, &entry);
+    ASSERT(!error, interrupts.panic_handler);
+    entry.trigger = trigger;
+    entry.polarity = polarity;
+    error =
+        ioapic_write_entry(handler->ioapic.ioapic, handler->ioapic.pin, &entry);
+    ASSERT(!error, interrupts.panic_handler);
+    break;
+  }
+  }
+}

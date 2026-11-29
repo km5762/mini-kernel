@@ -1,10 +1,11 @@
-#include "page_pool.h"
 #include "algorithms/alignment.h"
 #include "algorithms/bitmap.h"
 #include "algorithms/math.h"
-#include "asm/paging.h"
 #include "boot/info.h"
 #include "panic.h"
+#include <asm/paging.h>
+#include <memory/page_pool.h>
+#include <memory/paging.h>
 
 #include <stdint.h>
 

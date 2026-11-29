@@ -1,8 +1,12 @@
+#include <memory/mmio_mapper.h>
 #include <stdint.h>
 
-#define IOAPIC_REG_ID 0x00
-#define IOAPIC_REG_VER 0x01
-#define IOAPIC_REG_REDTBL 0x10
+#define MAX_IOAPICS 256
+
+struct ioapic {
+  uintptr_t address;
+  uint8_t size;
+};
 
 enum ioapic_delivery_mode {
   IOAPIC_DELIVERY_FIXED = 0,
@@ -30,5 +34,15 @@ struct ioapic_entry {
   uint8_t destination; /* APIC ID (physical) or logical dest */
 };
 
-void ioapic_write_entry(uintptr_t base, uint8_t pin,
-                        const struct ioapic_entry *e);
+enum [[nodiscard]] ioapic_error {
+  IOAPIC_ERROR_OK,
+  IOAPIC_ERROR_PIN_OUT_OF_RANGE,
+  IOAPIC_ERROR_MAPPING,
+};
+
+enum ioapic_error ioapic_init(struct ioapic *ioapic, uintptr_t physical_address,
+                              struct mmio_mapper mapper);
+enum ioapic_error ioapic_write_entry(struct ioapic *ioapic, uint8_t pin,
+                                     const struct ioapic_entry *e);
+enum ioapic_error ioapic_read_entry(struct ioapic *ioapic, uint8_t pin,
+                                    struct ioapic_entry *e);

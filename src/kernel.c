@@ -1,18 +1,19 @@
 #include "kernel.h"
 #include "algorithms/alignment.h"
 #include "asm/paging.h"
-#include "boot/info.h"
 #include "debug/logging.h"
 #include "graphics/font_bitmaps.h"
 #include "graphics/graphics.h"
 #include "graphics/terminal.h"
 #include "memory/memory_pool.h"
+#include "memory/paging.h"
 #include "memory/virtual_address_arena.h"
 #include "panic.h"
 #include "uacpi/acpi.h"
 #include "uacpi/status.h"
 #include "uacpi/tables.h"
 #include "uacpi/uacpi.h"
+#include <memory/paging.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -22,15 +23,15 @@ static struct kernel kernel;
 extern unsigned char kernel_physical_end[];
 
 struct interrupt_context {};
-void interrupt_dispatch(struct interrupt_context *ctx) {
-  // switch (ctx->vector) {
-  // case 0x40:
-  //   lapic_write(lapic, 0x0B0, 0);
-  //   terminal_print(&kernel.terminal, "TIMER TICK\n");
-  //   break;
-  // default:
-  // }
-}
+// void interrupt_dispatch(struct interrupt_context *ctx) {
+//   // switch (ctx->vector) {
+//   // case 0x40:
+//   //   lapic_write(lapic, 0x0B0, 0);
+//   //   terminal_print(&kernel.terminal, "TIMER TICK\n");
+//   //   break;
+//   // default:
+//   // }
+// }
 
 void kernel_main(unsigned long magic, unsigned long multiboot_address) {
   (void)magic;

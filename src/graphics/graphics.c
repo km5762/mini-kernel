@@ -1,5 +1,5 @@
 #include "graphics/graphics.h"
-#include "asm/paging.h"
+#include <memory/paging.h>
 
 #include <stddef.h>
 #include <stdint.h>

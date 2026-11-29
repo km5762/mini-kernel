@@ -1,10 +1,31 @@
 #include "asm/paging.h"
 #include "algorithms/alignment.h"
 #include "memory/memory_arena.h"
-#include "memory/utils.h"
+#include "paging.h"
+#include <memory/paging.h>
+#include <memory/utils.h>
 #include <stddef.h>
 
 extern uint64_t pml4[];
+
+uintptr_t kernel_physical_to_virtual_address(uintptr_t physical_address) {
+  return physical_address + KERNEL_VIRTUAL_BASE;
+}
+
+uintptr_t kernel_virtual_to_physical_address(uintptr_t virtual_address) {
+  return virtual_address - KERNEL_VIRTUAL_BASE;
+}
+
+static const uintptr_t physmap_base = 0xffff800000000000;
+
+// These are only safe to use after paging_init
+uintptr_t physical_to_virtual_address(uintptr_t physical_address) {
+  return physical_address + physmap_base;
+}
+
+uintptr_t virtual_to_physical_address(uintptr_t virtual_address) {
+  return virtual_address - physmap_base;
+}
 
 void flush_tlb() {
   uint64_t cr3;
@@ -73,8 +94,39 @@ uintptr_t paging_init_direct_map(uintptr_t max_physical_address) {
   return physical_address;
 }
 
-uintptr_t paging_map(uintptr_t physical_address, uintptr_t virtual_address,
-                     uint64_t flags, struct page_pool *page_pool) {
+static inline uint64_t attributes_to_flags(struct page_attributes attributes) {
+  uint64_t flags = 0;
+
+  if (attributes.permissions & PAGE_PERMISSION_WRITE)
+    flags |= 1ull << 1; // R/W
+
+  if (attributes.permissions & PAGE_PERMISSION_USER)
+    flags |= 1ull << 2; // U/S
+
+  if (!(attributes.permissions & PAGE_PERMISSION_EXEC))
+    flags |= 1ull << 63; // NX
+
+  if (attributes.mapping_flags & PAGE_MAPPING_GLOBAL)
+    flags |= 1ull << 8; // G
+
+  switch (attributes.memory_type) {
+  case PAGE_MEMORY_NORMAL:
+    break;
+
+  case PAGE_MEMORY_DEVICE:
+    flags |= 1ull << 4;
+    flags |= 1ull << 3;
+    break;
+  }
+
+  return flags;
+}
+
+enum memory_error paging_map(uintptr_t physical_address,
+                             uintptr_t virtual_address,
+                             struct page_attributes attributes,
+                             struct page_pool *page_pool) {
+  uint64_t flags = attributes_to_flags(attributes);
   const uint64_t table_flags =
       PAGE_ENTRY_PRESENT | PAGE_ENTRY_WRITABLE | (flags & PAGE_ENTRY_USER);
   flags |= PAGE_ENTRY_PRESENT;
@@ -83,7 +135,7 @@ uintptr_t paging_map(uintptr_t physical_address, uintptr_t virtual_address,
   if (!(*pml4_entry & PAGE_ENTRY_PRESENT)) {
     const uintptr_t allocated_page = page_pool_allocate(page_pool, 1);
     if (!allocated_page) {
-      return 0;
+      return MEMORY_ERROR_OUT_OF_MEMORY;
     }
 
     memory_zero((void *)physical_to_virtual_address(allocated_page),
@@ -98,7 +150,7 @@ uintptr_t paging_map(uintptr_t physical_address, uintptr_t virtual_address,
   if (!(*pdpt_entry & PAGE_ENTRY_PRESENT)) {
     const uintptr_t allocated_page = page_pool_allocate(page_pool, 1);
     if (!allocated_page) {
-      return 0;
+      return MEMORY_ERROR_OUT_OF_MEMORY;
     }
 
     memory_zero((void *)physical_to_virtual_address(allocated_page),
@@ -112,17 +164,17 @@ uintptr_t paging_map(uintptr_t physical_address, uintptr_t virtual_address,
   uint64_t *pd_entry = &pd[PD_INDEX(virtual_address)];
   if (flags & PAGE_ENTRY_LARGE) {
     *pd_entry = physical_address | flags;
-    return virtual_address;
+    return MEMORY_ERROR_OK;
   }
 
   if ((*pd_entry & PAGE_ENTRY_PRESENT) && (*pd_entry & PAGE_ENTRY_LARGE)) {
-    return 0;
+    return MEMORY_ERROR_OUT_OF_MEMORY;
   }
 
   if (!(*pd_entry & PAGE_ENTRY_PRESENT)) {
     const uintptr_t allocated_page = page_pool_allocate(page_pool, 1);
     if (!allocated_page) {
-      return 0;
+      return MEMORY_ERROR_OUT_OF_MEMORY;
     }
 
     memory_zero((void *)physical_to_virtual_address(allocated_page),
@@ -136,20 +188,21 @@ uintptr_t paging_map(uintptr_t physical_address, uintptr_t virtual_address,
   uint64_t *pt_entry = &pt[PT_INDEX(virtual_address)];
   *pt_entry = physical_address | flags;
 
-  return virtual_address;
+  return MEMORY_ERROR_OK;
 }
 
-uintptr_t paging_map_range(uintptr_t physical_address,
-                           uintptr_t virtual_address, size_t pages,
-                           uint64_t flags, struct page_pool *page_pool) {
+enum memory_error paging_map_range(uintptr_t physical_address,
+                                   uintptr_t virtual_address, size_t pages,
+                                   struct page_attributes attributes,
+                                   struct page_pool *page_pool) {
   for (size_t i = 0; i < pages; ++i) {
-    const uintptr_t mapping =
+    const enum memory_error error =
         paging_map(physical_address + i * PAGE_BYTES,
-                   virtual_address + i * PAGE_BYTES, flags, page_pool);
-    if (!mapping) {
-      return 0;
+                   virtual_address + i * PAGE_BYTES, attributes, page_pool);
+    if (error) {
+      return error;
     }
   }
 
-  return virtual_address;
+  return MEMORY_ERROR_OK;
 }

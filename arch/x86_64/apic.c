@@ -1,9 +1,11 @@
+#include "memory/mmio_mapper.h"
 #include "msr.h"
 #include <apic.h>
 #include <asm/cpuid_features.h>
 #include <asm/io.h>
 #include <asm/paging.h>
 #include <cpuid.h>
+#include <memory/paging.h>
 #include <panic.h>
 
 inline bool apic_supported() {
@@ -30,7 +32,8 @@ static inline void lapic_write(uint32_t *lapic, uint32_t reg, uint32_t value) {
   *(volatile uint32_t *)((uintptr_t)lapic + reg) = value;
 }
 
-uint32_t *apic_init(struct panic_handler panic_handler, uint64_t apic_base) {
+uint32_t *apic_init(struct panic_handler panic_handler, uint64_t apic_base,
+                    struct mmio_mapper mapper) {
   ASSERT(apic_supported(), panic_handler);
   pic_disable();
   const uintptr_t ia32_apic_base_msr = 0x1b;
@@ -44,7 +47,14 @@ uint32_t *apic_init(struct panic_handler panic_handler, uint64_t apic_base) {
   }
 
   uintptr_t lapic_physical = apic_base & 0xfffff000;
-  uint32_t *lapic = (uint32_t *)physical_to_virtual_address(lapic_physical);
+  uintptr_t address = 0;
+  const enum memory_error error =
+      mmio_mapper_map(mapper, lapic_physical, &address);
+  if (error) {
+    return nullptr;
+  }
+
+  uint32_t *lapic = (uint32_t *)address;
   uint32_t svr = lapic_read(lapic, lapic_reg_svr);
   svr |= lapic_svr_apic_enable;
   svr = (svr & ~0xffu) | lapic_spurious_vector;

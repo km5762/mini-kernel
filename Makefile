@@ -74,7 +74,7 @@ HOST_CFLAGS := \
 	-I$(UNITY_DIR) \
 	-MMD -MP -fno-builtin
 ARCH_TARGET_CFLAGS := $(TARGET_CFLAGS) -I$(ARCH_DIR)
-LINKER_CFLAGS := $(COMMON_CFLAGS) -I$(ARCH_INCLUDE_DIR)
+LINKER_CFLAGS := $(COMMON_CFLAGS) -I$(ARCH_DIR) -I$(ARCH_INCLUDE_DIR)
 
 ELF := $(BUILD_ROOT)/$(ELF_NAME)
 ISO := $(BUILD_ROOT)/$(ISO_NAME)
@@ -87,7 +87,7 @@ all: iso
 $(ELF): $(TARGET_OBJS) $(LINKER_SCRIPT)
 	$(TARGET_CC) $(LDFLAGS) -T $(LINKER_SCRIPT) -o $@ $(TARGET_OBJS) -lgcc
 
-$(LINKER_SCRIPT): linker.ld $(ARCH_INCLUDE_DIR)/asm/paging.h
+$(LINKER_SCRIPT): linker.ld $(ARCH_INCLUDE_DIR)/asm/paging.h $(ARCH_DIR)/paging.h
 	@mkdir -p $(@D)
 	$(TARGET_CC) -E -P -x c $(LINKER_CFLAGS) -DLD_SCRIPT $< -o $@
 

@@ -1,4 +1,5 @@
 #include "asm/paging.h"
+#include "paging.h"
 
 ENTRY(_start)
 

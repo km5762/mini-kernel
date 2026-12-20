@@ -103,8 +103,8 @@ static inline uint64_t attributes_to_flags(struct page_attributes attributes) {
   if (attributes.permissions & PAGE_PERMISSION_USER)
     flags |= 1ull << 2; // U/S
 
-  if (!(attributes.permissions & PAGE_PERMISSION_EXEC))
-    flags |= 1ull << 63; // NX
+  // if (!(attributes.permissions & PAGE_PERMISSION_EXEC))
+  //   flags |= 1ull << 63; // NX
 
   if (attributes.mapping_flags & PAGE_MAPPING_GLOBAL)
     flags |= 1ull << 8; // G

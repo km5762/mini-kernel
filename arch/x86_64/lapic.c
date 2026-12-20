@@ -1,14 +1,16 @@
 #include "memory/mmio_mapper.h"
 #include "msr.h"
-#include <apic.h>
 #include <asm/cpuid_features.h>
 #include <asm/io.h>
 #include <asm/paging.h>
 #include <cpuid.h>
+#include <lapic.h>
 #include <memory/paging.h>
 #include <panic.h>
 
-inline bool apic_supported() {
+#define LAPIC_REG_ID 0x20
+
+inline bool lapic_supported() {
   unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
 
   __cpuid(1, eax, ebx, ecx, edx);
@@ -32,9 +34,9 @@ static inline void lapic_write(uint32_t *lapic, uint32_t reg, uint32_t value) {
   *(volatile uint32_t *)((uintptr_t)lapic + reg) = value;
 }
 
-uint32_t *apic_init(struct panic_handler panic_handler, uint64_t apic_base,
-                    struct mmio_mapper mapper) {
-  ASSERT(apic_supported(), panic_handler);
+uint32_t *lapic_init(struct panic_handler panic_handler, uint64_t apic_base,
+                     struct mmio_mapper mapper) {
+  ASSERT(lapic_supported(), panic_handler);
   pic_disable();
   const uintptr_t ia32_apic_base_msr = 0x1b;
   const uint64_t ia32_apic_base_msr_enable = 1 << 11;
@@ -61,4 +63,8 @@ uint32_t *apic_init(struct panic_handler panic_handler, uint64_t apic_base,
   lapic_write(lapic, lapic_reg_svr, svr);
 
   return lapic;
+}
+
+uint8_t lapic_id(uint32_t *lapic) {
+  return lapic_read(lapic, LAPIC_REG_ID) >> 24;
 }

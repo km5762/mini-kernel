@@ -43,3 +43,4 @@ void interrupt_handler_configure(struct interrupt_handler *handler,
                                  struct interrupt_config config);
 
 struct interrupt_handler *interrupts_register_gsi(uint32_t gsi);
+struct interrupt_handler *interrupts_register_irq(uint8_t irq);

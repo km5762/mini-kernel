@@ -5,7 +5,9 @@
 #include "graphics/font_bitmaps.h"
 #include "graphics/graphics.h"
 #include "graphics/terminal.h"
+#include "interrupts.h"
 #include "memory/memory_pool.h"
+#include "memory/mmio_mapper.h"
 #include "memory/paging.h"
 #include "memory/virtual_address_arena.h"
 #include "panic.h"
@@ -75,55 +77,14 @@ void kernel_main(unsigned long magic, unsigned long multiboot_address) {
   }
 
   struct acpi_madt *madt = (struct acpi_madt *)tbl.ptr;
-  uint64_t lapic_base = madt->local_interrupt_controller_address;
-  bool pic_present = madt->flags & ACPI_PCAT_COMPAT;
+  const enum interrupts_error error = interrupts_init(
+      madt,
+      (struct mmio_mapper){.address_arena = &kernel.virtual_address_arena,
+                           .page_pool = &kernel.page_pool},
+      kernel.panic_handler);
+  LOG_INFO(kernel.log_handler, "interrupts init with %d", error);
 
-  uint8_t *cur = (uint8_t *)madt->entries;
-  uint8_t *end = (uint8_t *)madt + madt->hdr.length;
-
-  while (cur + sizeof(struct acpi_entry_hdr) <= end) {
-    struct acpi_entry_hdr *hdr = (struct acpi_entry_hdr *)cur;
-    if (hdr->length < sizeof(*hdr) || cur + hdr->length > end)
-      break; // malformed, bail out
-
-    LOG_INFO(kernel.log_handler, "%d", hdr->type);
-
-    switch (hdr->type) {
-    case ACPI_MADT_ENTRY_TYPE_LAPIC: {
-      struct acpi_madt_lapic *e = (struct acpi_madt_lapic *)hdr;
-      break;
-    }
-    case ACPI_MADT_ENTRY_TYPE_IOAPIC: {
-      struct acpi_madt_ioapic *e = (struct acpi_madt_ioapic *)hdr;
-      LOG_INFO(kernel.log_handler, "gsi_base: %d", e->gsi_base);
-      break;
-    }
-    case ACPI_MADT_ENTRY_TYPE_INTERRUPT_SOURCE_OVERRIDE: {
-      struct acpi_madt_interrupt_source_override *e =
-          (struct acpi_madt_interrupt_source_override *)hdr;
-      LOG_INFO(kernel.log_handler, "source: %d, gsi: %d", e->source, e->gsi);
-      break;
-    }
-    case ACPI_MADT_ENTRY_TYPE_LAPIC_ADDRESS_OVERRIDE: {
-      struct acpi_madt_lapic_address_override *e =
-          (struct acpi_madt_lapic_address_override *)hdr;
-      break;
-    }
-    case ACPI_MADT_ENTRY_TYPE_LOCAL_X2APIC: {
-      struct acpi_madt_x2apic *e = (struct acpi_madt_x2apic *)hdr;
-      break;
-    }
-    case ACPI_MADT_ENTRY_TYPE_LAPIC_NMI:
-    case ACPI_MADT_ENTRY_TYPE_NMI_SOURCE:
-    case ACPI_MADT_ENTRY_TYPE_LOCAL_X2APIC_NMI:
-      // configure NMI pins if you care
-      break;
-    default:
-      break; // skip unknown types safely via hdr->length
-    }
-
-    cur += hdr->length;
-  }
+  struct interrupt_handler *handler = interrupts_register_irq(0);
 
   uacpi_table_unref(&tbl);
 

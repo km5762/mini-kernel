@@ -24,16 +24,11 @@ static struct kernel kernel;
 
 extern unsigned char kernel_physical_end[];
 
-struct interrupt_context {};
-// void interrupt_dispatch(struct interrupt_context *ctx) {
-//   // switch (ctx->vector) {
-//   // case 0x40:
-//   //   lapic_write(lapic, 0x0B0, 0);
-//   //   terminal_print(&kernel.terminal, "TIMER TICK\n");
-//   //   break;
-//   // default:
-//   // }
-// }
+void handle_timer(struct interrupt_handler *handler, struct interrupt_frame *) {
+  struct log_handler *log = interrupt_handler_data(handler);
+  LOG_INFO(*log, "TIMER");
+  interrupt_handler_eoi(handler);
+}
 
 void kernel_main(unsigned long magic, unsigned long multiboot_address) {
   (void)magic;
@@ -50,13 +45,13 @@ void kernel_main(unsigned long magic, unsigned long multiboot_address) {
   kernel.virtual_address_arena = virtual_address_arena_create(
       virtual_addresses_start, virtual_addresses_size);
   kernel.page_pool = page_pool_create(
-      &boot_info.memory, (uintptr_t)kernel_physical_end, kernel.panic_handler);
+      &boot_info.memory, (uintptr_t)kernel_physical_end, kernel.debug.panic);
   kernel.memory_pool =
-      memory_pool_create(&kernel.page_pool, kernel.panic_handler);
+      memory_pool_create(&kernel.page_pool, kernel.debug.panic);
   kernel.graphics = graphics_create(&boot_info.framebuffer);
   kernel.terminal = terminal_create(&kernel.graphics, &uni2_terminus16);
-  kernel.panic_handler = panic_create_handler_terminal(&kernel.terminal);
-  kernel.log_handler = log_create_handler_terminal(&kernel.terminal);
+  kernel.debug.panic = panic_create_handler_terminal(&kernel.terminal);
+  kernel.debug.log = log_create_handler_terminal(&kernel.terminal);
   uacpi_set_kernel(&kernel);
   uacpi_set_rsdp(
       kernel_virtual_to_physical_address((uintptr_t)boot_info.hardware.xsdp));
@@ -65,14 +60,14 @@ void kernel_main(unsigned long magic, unsigned long multiboot_address) {
   uacpi_status st =
       uacpi_setup_early_table_access(early_buf, sizeof(early_buf));
   if (uacpi_unlikely_error(st)) { /* uacpi_status_to_string(st) */
-    LOG_ERROR(kernel.log_handler, "%s", uacpi_status_to_string(st));
+    LOG_ERROR(kernel.debug.log, "%s", uacpi_status_to_string(st));
     return;
   }
 
   uacpi_table tbl = {0};
   st = uacpi_table_find_by_signature("APIC", &tbl);
   if (uacpi_unlikely_error(st)) {
-    LOG_ERROR(kernel.log_handler, "%s", uacpi_status_to_string(st));
+    LOG_ERROR(kernel.debug.log, "%s", uacpi_status_to_string(st));
     return;
   }
 
@@ -81,17 +76,21 @@ void kernel_main(unsigned long magic, unsigned long multiboot_address) {
       madt,
       (struct mmio_mapper){.address_arena = &kernel.virtual_address_arena,
                            .page_pool = &kernel.page_pool},
-      kernel.panic_handler);
-  LOG_INFO(kernel.log_handler, "interrupts init with %d", error);
+      kernel.debug);
+  LOG_INFO(kernel.debug.log, "interrupts init with %d", error);
 
   struct interrupt_handler *handler = interrupts_register_irq(0);
+  LOG_INFO(kernel.debug.log, "handler: %p", handler);
+  interrupt_handler_set(handler, handle_timer, &kernel.debug.log);
+  interrupt_handler_enable(handler);
+  LOG_INFO(kernel.debug.log, "enabled handler");
 
   uacpi_table_unref(&tbl);
 
   while (true)
     ;
   // idt_init();
-  // lapic = apic_enable(kernel.panic_handler);
+  // lapic = apic_enable(kernel.debug.panic);
   // interrupts_enable();
   // interrupts_set_descriptor(0, zero_handler,
   //                           INTERRUPT_DESCRIPTOR_FLAGS_TRAP_GATE);

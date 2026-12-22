@@ -9,6 +9,7 @@
 #include <panic.h>
 
 #define LAPIC_REG_ID 0x20
+#define LAPIC_REG_EOI 0xB0
 
 inline bool lapic_supported() {
   unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
@@ -67,4 +68,17 @@ uint32_t *lapic_init(struct panic_handler panic_handler, uint64_t apic_base,
 
 uint8_t lapic_id(uint32_t *lapic) {
   return lapic_read(lapic, LAPIC_REG_ID) >> 24;
+}
+
+void lapic_eoi(uint32_t *lapic) { lapic_write(lapic, LAPIC_REG_EOI, 0); }
+
+#define PIT_CHANNEL0 0x40
+#define PIT_COMMAND 0x43
+
+void pit_init(uint32_t frequency) {
+  const uint32_t divisor = 1193182 / frequency;
+
+  outb(PIT_COMMAND, 0x34);
+  outb(PIT_CHANNEL0, divisor & 0xff);
+  outb(PIT_CHANNEL0, (divisor >> 8) & 0xff);
 }

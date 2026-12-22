@@ -1,3 +1,4 @@
+#include <asm/paging.h>
 #include <memory/error.h>
 #include <memory/mmio_mapper.h>
 #include <memory/page_pool.h>
@@ -7,7 +8,8 @@
 enum memory_error mmio_mapper_map(struct mmio_mapper mapper,
                                   uintptr_t physical_address,
                                   uintptr_t *virtual_address) {
-  uintptr_t address = virtual_address_arena_allocate(mapper.address_arena, 1);
+  uintptr_t address =
+      virtual_address_arena_allocate(mapper.address_arena, PAGE_BYTES);
   if (!address) {
     return MEMORY_ERROR_OUT_OF_MEMORY;
   }

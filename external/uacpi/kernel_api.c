@@ -85,7 +85,7 @@ static enum log_level uacpi_convert_log_level(enum uacpi_log_level level) {
 void uacpi_kernel_log(uacpi_log_level level, const uacpi_char *format, ...) {
   va_list args;
   va_start(args, format);
-  log_write_va(kernel->log_handler, uacpi_convert_log_level(level), nullptr,
+  log_write_va(kernel->debug.log, uacpi_convert_log_level(level), nullptr,
                format, args);
   va_end(args);
 }

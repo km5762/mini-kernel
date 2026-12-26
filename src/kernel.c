@@ -15,6 +15,7 @@
 #include "uacpi/status.h"
 #include "uacpi/tables.h"
 #include "uacpi/uacpi.h"
+#include <drivers/input/ps2/ps2.h>
 #include <memory/paging.h>
 
 #include <stddef.h>
@@ -79,11 +80,8 @@ void kernel_main(unsigned long magic, unsigned long multiboot_address) {
       kernel.debug);
   LOG_INFO(kernel.debug.log, "interrupts init with %d", error);
 
-  struct interrupt_handler *handler = interrupts_register_irq(0);
-  LOG_INFO(kernel.debug.log, "handler: %p", handler);
-  interrupt_handler_set(handler, handle_timer, &kernel.debug.log);
-  interrupt_handler_enable(handler);
-  LOG_INFO(kernel.debug.log, "enabled handler");
+  const int ps2_error = ps2_probe(PS2_CONTROLLER_I8042, &kernel.debug);
+  LOG_INFO(kernel.debug.log, "%d", ps2_error);
 
   uacpi_table_unref(&tbl);
 

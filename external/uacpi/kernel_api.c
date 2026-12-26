@@ -71,11 +71,13 @@ void uacpi_kernel_log(uacpi_log_level level, const uacpi_char *message) {
 static enum log_level uacpi_convert_log_level(enum uacpi_log_level level) {
   switch (level) {
   case UACPI_LOG_DEBUG:
+    return LOG_LEVEL_DEBUG;
   case UACPI_LOG_TRACE:
+    return LOG_LEVEL_TRACE;
   case UACPI_LOG_INFO:
     return LOG_LEVEL_INFO;
   case UACPI_LOG_WARN:
-    return LOG_LEVEL_WARNING;
+    return LOG_LEVEL_WARN;
   case UACPI_LOG_ERROR:
     return LOG_LEVEL_ERROR;
   }
